@@ -1,4 +1,4 @@
-import { h, sheet, toast } from '../../ui/dom';
+import { h, sheet, toast, closeAllSheets } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { putDoc } from '../../core/store';
 import { polygonArea, fromLengths, setEdgeLength, edgeLengths, rectPlot, centroid, pointInPolygon, type Pt } from '../../core/geometry';
@@ -19,6 +19,11 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   let tool: Tool = 'Plot';
   let view: 'plan' | 'split' | '3d' = phone() ? (doc.plot.length ? '3d' : 'plan') : 'split';
   let saveT = 0;
+  let lastPhoto = doc.underlay?.src ?? '';
+  // Undo keeps the layout only; the photo itself is remembered once, not in every step.
+  const snap = (d: SiteDoc) => JSON.stringify(d.underlay ? { ...d, underlay: { ...d.underlay, src: '' } } : d);
+  const unsnap = (s: string): SiteDoc => { const d = JSON.parse(s) as SiteDoc; if (d.underlay && !d.underlay.src) d.underlay.src = lastPhoto; return d; };
+  const LITE = import.meta.env.VITE_LITE === '1';
 
   /* ---------- layout ---------- */
   const segBtns = (cls = '') => (['plan', 'split', '3d'] as const).map((v) =>
@@ -64,7 +69,8 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
 
   /* ---------- state ---------- */
   function change(d: SiteDoc, commit: boolean, pushHistory = commit) {
-    if (pushHistory) history.push(JSON.stringify(doc));
+    if (pushHistory) history.push(snap(doc));
+    if (d.underlay?.src) lastPhoto = d.underlay.src;
     if (history.length > 60) history.shift();
     doc = d;
     plan.doc !== d && plan.setDoc(d);
@@ -79,12 +85,12 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   let dragStart: string | null = null;
   const origChange = change;
   function changeWrapped(d: SiteDoc, commit: boolean) {
-    if (!commit) { dragStart ??= JSON.stringify(doc); origChange(d, false, false); return; }
+    if (!commit) { dragStart ??= snap(doc); origChange(d, false, false); return; }
     if (dragStart) {
       const before = dragStart; dragStart = null;
-      if (before !== JSON.stringify(d)) history.push(before);
+      if (before !== snap(d)) history.push(before);
       origChange(d, true, false);
-    } else origChange(d, true, JSON.stringify(d) !== JSON.stringify(doc));
+    } else origChange(d, true, snap(d) !== snap(doc));
   }
   (plan as any).on.change = changeWrapped;
   const commit = (d: SiteDoc) => changeWrapped(d, true);
@@ -92,7 +98,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   function undo() {
     const prev = history.pop();
     if (!prev) return toast('Nothing to undo.');
-    doc = JSON.parse(prev);
+    doc = unsnap(prev);
     plan.selected = null; plan.side = null;
     plan.setDoc(doc);
     scene.update(doc);
@@ -105,7 +111,9 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     const pc = sub.querySelector('.chip') as HTMLElement;
     pc.textContent = a.replace('Plot ', ''); pc.hidden = !a;
     undoBtn.toggleAttribute('disabled', !history.length);
-    empty.hidden = !(doc.plot.length < 3 && plan.tool === 'select' && !doc.underlay);
+    title.textContent = doc.name;
+    empty.hidden = !(doc.plot.length < 3 && plan.tool === 'select');
+    main.classList.toggle('picking', !picker.hidden);
     renderBar();
   }
   function setView(v: typeof view) {
@@ -120,6 +128,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     plan.setTool(t === 'Measure' ? 'measure' : 'select');
     picker.hidden = true;
     if (t === 'Plot' && doc.plot.length >= 3) openPlotSheet();
+    if (t === 'Plot' && doc.plot.length < 3 && view === '3d') setView(phone() ? 'plan' : 'split');
     if (t === 'House') openPicker('Pick a house', HOUSES, h('button', { type: 'button', class: 'wide-opt', onclick: () => { closePicker(); startDraw('walls'); } }, icon('pen', 24), 'Draw your own walls'));
     if (t === 'Trees') openPicker('Trees and plants', TREES);
     if (t === 'Outdoor') openPicker('Outdoor', OUTDOOR);
@@ -129,7 +138,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   }
 
   /* ---------- pickers ---------- */
-  function closePicker() { picker.hidden = true; pickTool2('Plot'); }
+  function closePicker() { picker.hidden = true; pickTool2('Plot'); refresh(); }
   function pickTool2(t: Tool) { tool = t; rail.querySelectorAll('.tool').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.t === t))); }
   function tile(e: CatalogEntry, run: () => void, on = false) {
     return h('button', { type: 'button', class: 'tile' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: run },
@@ -142,6 +151,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
       h('div', { class: 'tiles' }, ...list.map((e) => tile(e, () => addItem(e.kind))), extra ?? null),
       h('p', { class: 'hint' }, 'Tap one to add it. Drag it to move, pull the orange corner to resize.'));
     picker.hidden = false;
+    refresh();
   }
   function openWalls() {
     const styles = WALL_STYLES.map((w) => h('button', { type: 'button', class: 'list-btn' + (doc.wall === w.style ? ' on' : ''), 'aria-pressed': String(doc.wall === w.style), style: doc.wall === w.style ? 'background:var(--tan)' : '', onclick: () => { commit({ ...doc, wall: w.style }); openWalls(); } },
@@ -152,6 +162,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
       h('div', { class: 'tiles' }, tile(entry('gate'), () => addItem('gate'))),
       h('p', { class: 'hint' }, 'The gate sticks to the plot edge. Drag it along to move it.'));
     picker.hidden = false;
+    refresh();
   }
   function freeSpot(e: CatalogEntry): Pt {
     if (doc.plot.length < 3) return { x: plan.view.cx, y: plan.view.cy };
@@ -174,6 +185,8 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     plan.selected = it.id; plan.side = null; plan.render();
     renderBar();
     if (phone()) { picker.hidden = true; if (view === '3d') setView('plan'); }
+    else if (view === '3d') setView('split');
+    refresh();
     toast(`${e.name} added. Drag it where you want it.`);
   }
 
@@ -278,7 +291,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
       const img = new Image();
       img.src = URL.createObjectURL(f);
       await img.decode();
-      const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+      const k = Math.min(1, (LITE ? 1200 : 2000) / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
@@ -327,7 +340,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     } else if (plan.tool === 'measure') {
       const m = plan.measurePts.length === 2 ? Math.hypot(plan.measurePts[1].x - plan.measurePts[0].x, plan.measurePts[1].y - plan.measurePts[0].y) : null;
       items.push(h('span', { class: 'grow' }, m == null ? 'Tap two points to measure.' : `${m.toFixed(2)} m`),
-        h('button', { type: 'button', class: 'btn btn-light', onclick: () => pickTool('Plot') }, 'Done'));
+        h('button', { type: 'button', class: 'btn btn-light', onclick: () => { pickTool2('Plot'); plan.setTool('select'); refresh(); } }, 'Done'));
     } else if (plan.side != null && doc.plot.length >= 3) {
       const i = plan.side, n = doc.plot.length;
       const letter = (k: number) => String.fromCharCode(65 + (k % 26));
@@ -361,7 +374,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     walkPad.hidden = !walking;
   }
   function holdBtn(label: string, text: string, dir: number) {
-    const b = h('button', { type: 'button', class: 'btn', 'aria-label': label }, text);
+    const b = h('button', { type: 'button', class: 'btn', 'aria-label': label, oncontextmenu: (e: Event) => e.preventDefault() }, text);
     b.addEventListener('pointerdown', () => scene.setMove(dir));
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => scene.setMove(0));
     return b;
@@ -379,6 +392,6 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   setView(view);
   refresh();
   if (!doc.plot.length) plan.fit();
-  return () => { plan.dispose(); scene.dispose(); clearTimeout(saveT); putDoc(doc as any); };
+  return () => { closeAllSheets(); plan.dispose(); scene.dispose(); clearTimeout(saveT); putDoc(doc as any); };
 }
 export { rectPlot };

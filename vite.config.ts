@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const LITE = process.env.VITE_LITE === '1';
 export default defineConfig({
   base: './',
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
-  plugins: [
+  build: { target: 'es2022', chunkSizeWarningLimit: 1500, outDir: LITE ? 'dist-lite' : 'dist' },
+  plugins: LITE ? [] : [
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],

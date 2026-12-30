@@ -62,6 +62,7 @@ export class Scene3D {
   }
 
   update(doc: SiteDoc) {
+    this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
     this.root.clear();
     this.root.add(siteModel(doc));
     const key = JSON.stringify(doc.plot);

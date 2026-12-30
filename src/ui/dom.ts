@@ -26,9 +26,12 @@ export function toast(msg: string, action?: { label: string; run: () => void }) 
   toastTimer = window.setTimeout(() => t.remove(), action ? 6000 : 3000);
 }
 
+const openSheets = new Set<() => void>();
+export const closeAllSheets = () => [...openSheets].forEach((c) => c());
 /** A sheet that slides up on phones and sits centred on bigger screens. */
 export function sheet(title: string, body: HTMLElement, opts: { wide?: boolean } = {}) {
-  const close = () => { wrap.remove(); removeEventListener('keydown', esc); };
+  const close = () => { wrap.remove(); removeEventListener('keydown', esc); openSheets.delete(close); };
+  openSheets.add(close);
   const esc = (e: KeyboardEvent) => e.key === 'Escape' && close();
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: MouseEvent) => e.target === wrap && close() },
     h('section', { class: 'sheet' + (opts.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title },

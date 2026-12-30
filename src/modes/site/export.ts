@@ -9,6 +9,7 @@ import { renderPrompt } from './prompt';
 import { h, sheet, download, toast } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 
+const LITE = import.meta.env.VITE_LITE === '1';
 const fileName = (doc: SiteDoc, ext: string) => `${doc.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'site'}.${ext}`;
 
 /** The exported model: meshes only (outlines are a screen effect), in metres, y up. */
@@ -68,15 +69,20 @@ export function openRenderPrompt(doc: SiteDoc, scene: Scene3D) {
     h('div', { class: 'shots' }, ...shots.map((s) => h('figure', {}, h('img', { src: s.url, alt: `${names[s.v]} view of the model` }), h('figcaption', {}, names[s.v])))),
     h('label', { class: 'field', for: 'prompt-text' }, 'Prompt (you can edit it)', text),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'btn btn-tan', onclick: async () => { await navigator.clipboard.writeText(text.value); toast('Prompt copied.'); } }, icon('copy', 22), 'Copy prompt'),
-      'share' in navigator ? h('button', { type: 'button', class: 'btn', onclick: async () => {
+      h('button', { type: 'button', class: 'btn btn-tan', onclick: async () => {
+        try { await navigator.clipboard.writeText(text.value); toast('Prompt copied.'); return; } catch { /* blocked here, try the old way */ }
+        text.focus(); text.select();
+        try { if (document.execCommand('copy')) { toast('Prompt copied.'); return; } } catch { /* fall through */ }
+        toast('The prompt is selected. Long-press it and tap Copy.');
+      } }, icon('copy', 22), 'Copy prompt'),
+      !LITE && 'share' in navigator ? h('button', { type: 'button', class: 'btn', onclick: async () => {
         const fs = await files();
         try {
           if (navigator.canShare?.({ files: fs })) await navigator.share({ files: fs, text: text.value, title: doc.name });
           else await navigator.share({ text: text.value, title: doc.name });
         } catch { /* closed by the user */ }
       } }, icon('share', 22), 'Share') : null,
-      h('button', { type: 'button', class: 'btn', onclick: () => {
+      LITE ? null : h('button', { type: 'button', class: 'btn', onclick: () => {
         shots.forEach((s) => download(`${doc.name}-${s.v}.png`, s.url));
         download(`${doc.name}-prompt.txt`, new Blob([text.value], { type: 'text/plain' }));
       } }, icon('export', 22), 'Save all')));
@@ -87,6 +93,12 @@ export function openExport(doc: SiteDoc, scene: Scene3D, planSvg: SVGSVGElement)
   let close = () => {};
   const opt = (ic: string, t: string, s: string, run: () => void | Promise<void>) =>
     h('button', { type: 'button', class: 'list-btn', onclick: async () => { close(); try { await run(); } catch (e) { console.error(e); toast('That export did not work. Try again.'); } } }, icon(ic, 26), h('span', {}, t, h('small', {}, s)));
+  if (LITE) {
+    close = sheet('Export', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+      opt('sparkle', 'Render prompt', '4 views and a ready prompt you can copy', () => openRenderPrompt(doc, scene)),
+      h('p', { class: 'note' }, 'Saving 3D files (.glb, .obj, .stl) and plan pictures works in the installed app. This quick version runs inside Claude, which does not allow downloads.')));
+    return;
+  }
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     opt('sparkle', 'Render prompt', '4 views and a ready prompt for realistic pictures', () => openRenderPrompt(doc, scene)),
     opt('cube', '3D model for Claude (.glb)', 'Best for Claude, Blender and most 3D apps', () => exportGLB(doc)),

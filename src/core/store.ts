@@ -5,14 +5,42 @@ const DB = 'sketch-to-3d', STORE = 'docs';
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   dbp ??= new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
+    let r: IDBOpenDBRequest;
+    try { r = indexedDB.open(DB, 1); } catch (e) { rej(e); return; }
     r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
   return dbp;
 }
+/* Fallback when IndexedDB is blocked (for example inside an embedded page): memory, mirrored to localStorage. */
+let mem: Map<string, Doc> | null = null;
+function memStore(): Map<string, Doc> {
+  if (!mem) {
+    mem = new Map();
+    try { for (const d of JSON.parse(localStorage.getItem('s3d-docs') || '[]')) mem.set(d.id, d); } catch { /* no storage */ }
+  }
+  return mem;
+}
+function memSave() {
+  try { localStorage.setItem('s3d-docs', JSON.stringify([...memStore().values()])); }
+  catch { dispatchEvent(new CustomEvent('s3d-save-failed')); }
+}
+let useMem = false;
 async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  if (!useMem) {
+    try { return await idbTx(mode, fn); } catch { useMem = true; }
+  }
+  const m = memStore();
+  const fake = {
+    getAll: () => ({ result: [...m.values()] }),
+    get: (id: string) => ({ result: m.get(id) }),
+    put: (d: Doc) => { m.set(d.id, d); memSave(); return { result: d.id }; },
+  } as unknown as IDBObjectStore;
+  return (fn(fake) as unknown as { result: T }).result;
+}
+async function idbTx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  if (typeof indexedDB === 'undefined') throw new Error('no indexedDB');
   const d = await db();
   return new Promise((res, rej) => {
     const t = d.transaction(STORE, mode);

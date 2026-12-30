@@ -93,4 +93,43 @@ describe('screens', () => {
     await tick();
     expect(app.querySelector('.overlay-tl .chip')!.textContent).toBe('Plot 675 m²');
   });
+
+  it('measure tool does not move corners; done returns to select without a sheet', async () => {
+    const app = document.getElementById('app')!;
+    const doc = newSite('Site 3');
+    doc.plot = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 20 }, { x: 0, y: 20 }];
+    siteView(app, doc, () => {});
+    (app.querySelector('.tool[data-t="Measure"]') as HTMLElement).click();
+    const corner = app.querySelector('[data-hit="corner"][data-i="0"] circle')!;
+    const ev = (t: string, x: number, y: number) => new (window as any).PointerEvent(t, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y });
+    corner.dispatchEvent(ev('pointerdown', 10, 10));
+    app.querySelector('svg')!.dispatchEvent(ev('pointermove', 200, 200));
+    app.querySelector('svg')!.dispatchEvent(ev('pointerup', 200, 200));
+    await tick();
+    expect(app.querySelector('.overlay-tl .chip')!.textContent).toBe('Plot 600 m²');
+    btn(app.querySelector('.bar') as HTMLElement, 'Done').click();
+    expect(document.querySelector('.sheet')).toBeNull();
+    expect(app.querySelector('.bar')!.hasAttribute('hidden')).toBe(true);
+  });
+
+  it('the add-your-plot card comes back with a photo but no plot, and the picker marks the main area', async () => {
+    const app = document.getElementById('app')!;
+    const doc = newSite('Site 4');
+    doc.underlay = { src: 'data:image/png;base64,', x: 0, y: 0, mPerPx: 0.1, opacity: 0.6, wpx: 100, hpx: 100 };
+    siteView(app, doc, () => {});
+    expect(app.querySelector('.empty')!.hasAttribute('hidden')).toBe(false);
+    btn(app, 'Type the lengths').click();
+    btn(document.querySelector('.sheet') as HTMLElement, 'Make my plot').click();
+    await tick();
+    (app.querySelector('.tool[data-t="Trees"]') as HTMLElement).click();
+    expect(app.querySelector('.main')!.classList.contains('picking')).toBe(true);
+    btn(app.querySelector('.picker') as HTMLElement, 'Done').click();
+    expect(app.querySelector('.main')!.classList.contains('picking')).toBe(false);
+    // Undo the plot: the photo is still there afterwards.
+    (app.querySelector('[aria-label="Undo"]') as HTMLElement).click();
+    await tick(350);
+    const saved: any = await getDoc(doc.id);
+    expect(saved.plot).toEqual([]);
+    expect(saved.underlay.src).toBe('data:image/png;base64,');
+  });
 });

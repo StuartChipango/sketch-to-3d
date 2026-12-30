@@ -16,6 +16,11 @@ const fmt = (m: number) => m.toFixed(2) + ' m';
 
 export class PlanEditor {
   svg: SVGSVGElement;
+  private photo: SVGImageElement;
+  private layer: SVGGElement;
+  private photoSrc = '';
+  private needsFit = false;
+  private penDown = false;
   tool: PlanTool = 'select';
   view = { cx: 15, cy: 10, s: 16 };
   selected: string | null = null;
@@ -23,6 +28,7 @@ export class PlanEditor {
   draft: Pt[] = [];
   measurePts: Pt[] = [];
   calibPts: Pt[] = [];
+  private grid: SVGGElement;
   private pointers = new Map<number, { x: number; y: number; type: string }>();
   private drag: null | { kind: 'pan' | 'corner' | 'item' | 'resize' | 'pinch'; i?: number; id?: string; start: Pt; orig?: any; d0?: number; s0?: number; moved?: boolean } = null;
   private lastPen = 0;
@@ -33,8 +39,14 @@ export class PlanEditor {
     this.svg.setAttribute('class', 'plan-svg');
     this.svg.setAttribute('role', 'img');
     this.svg.setAttribute('aria-label', 'Plan of the plot');
+    const NS = 'http://www.w3.org/2000/svg';
+    this.grid = document.createElementNS(NS, 'g') as SVGGElement;
+    this.photo = document.createElementNS(NS, 'image') as SVGImageElement;
+    this.photo.setAttribute('preserveAspectRatio', 'none');
+    this.layer = document.createElementNS(NS, 'g') as SVGGElement;
+    this.svg.append(this.grid, this.photo, this.layer);
     host.appendChild(this.svg);
-    this.ro = new ResizeObserver(() => this.render());
+    this.ro = new ResizeObserver(() => { if (this.needsFit && this.host.clientWidth) this.fit(); else this.render(); });
     this.ro.observe(host);
     this.svg.addEventListener('pointerdown', (e) => this.down(e));
     this.svg.addEventListener('pointermove', (e) => this.moveEv(e));
@@ -71,6 +83,8 @@ export class PlanEditor {
     this.render();
   }
   fit() {
+    if (!this.host.clientWidth || !this.host.clientHeight) { this.needsFit = true; this.render(); return; }
+    this.needsFit = false;
     const pts = this.doc.plot.length ? this.doc.plot : this.doc.underlay ? [] : [{ x: 0, y: 0 }, { x: 30, y: 20 }];
     if (!pts.length) { this.view = { cx: 20, cy: 15, s: 12 }; this.render(); return; }
     const b = bounds(pts), c = centroid(pts);
@@ -82,11 +96,17 @@ export class PlanEditor {
   /* ---------- input ---------- */
   private hit(e: PointerEvent) { return (e.target as Element).closest('[data-hit]') as HTMLElement | null; }
   private down(e: PointerEvent) {
-    if (e.pointerType === 'pen') this.lastPen = Date.now();
+    if (e.pointerType === 'pen') { this.lastPen = Date.now(); this.penDown = true; }
+    // Palm rejection: a hand resting on the screen while the pen is down is ignored.
+    if (e.pointerType === 'touch' && this.penDown) return;
+    // Stops the extra mouse events a finger sends, which would steal focus from the length box.
+    if (e.pointerType !== 'mouse') e.preventDefault();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     this.svg.setPointerCapture(e.pointerId);
     const m = this.toM(e);
     if (this.pointers.size === 2) {
+      // Finish any drag first so it is saved and can be undone on its own.
+      if (this.drag && this.drag.kind !== 'pan' && this.drag.kind !== 'pinch') this.emit(this.doc, true);
       const [a, b] = [...this.pointers.values()];
       this.drag = { kind: 'pinch', start: m, d0: Math.hypot(a.x - b.x, a.y - b.y), s0: this.view.s, orig: { ...this.view, mid: this.toM({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }) } };
       return;
@@ -94,7 +114,7 @@ export class PlanEditor {
     // Palm rejection: while a pen is in use, a finger only pans.
     const palm = e.pointerType === 'touch' && Date.now() - this.lastPen < 4000;
     const h = this.hit(e);
-    if (!palm && h) {
+    if (!palm && h && this.tool === 'select') {
       const t = h.dataset.hit!;
       if (t === 'corner') { this.drag = { kind: 'corner', i: +h.dataset.i!, start: m, orig: { ...this.doc.plot[+h.dataset.i!] } }; return; }
       if (t === 'side') { this.side = +h.dataset.i!; this.selected = null; this.on.select(null); this.on.side(this.side); this.render(); return; }
@@ -149,6 +169,8 @@ export class PlanEditor {
     }
   }
   private up(e: PointerEvent) {
+    if (e.pointerType === 'pen') this.penDown = false;
+    if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     const d = this.drag;
     if (this.pointers.size) return;
@@ -181,8 +203,9 @@ export class PlanEditor {
     }
     this.draft.push(p);
     this.render();
+    this.on.measure(null);
   }
-  undoDraft() { this.draft.pop(); this.render(); }
+  undoDraft() { this.draft.pop(); this.render(); this.on.measure(null); }
   private tapMeasure(m: Pt) {
     if (this.measurePts.length >= 2) this.measurePts = [];
     this.measurePts.push(m);
@@ -200,19 +223,25 @@ export class PlanEditor {
   render() {
     const W = this.W, H = this.H, s = this.view.s;
     this.svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const g: string[] = [];
     const o: string[] = [];
     // grid: 1 m (when zoomed in) and 5 m lines
     for (const step of s > 9 ? [1, 5] : [5]) {
       const a = this.toMxy(0, 0), b = this.toMxy(W, H);
       const col = step === 5 ? '#D9D0BF' : '#EAE3D6';
-      for (let x = Math.floor(a.x / step) * step; x <= b.x; x += step) { const X = this.px({ x, y: 0 }).x; o.push(`<line x1="${X}" y1="0" x2="${X}" y2="${H}" stroke="${col}"/>`); }
-      for (let y = Math.floor(a.y / step) * step; y <= b.y; y += step) { const Y = this.px({ x: 0, y }).y; o.push(`<line x1="0" y1="${Y}" x2="${W}" y2="${Y}" stroke="${col}"/>`); }
+      for (let x = Math.floor(a.x / step) * step; x <= b.x; x += step) { const X = this.px({ x, y: 0 }).x; g.push(`<line x1="${X}" y1="0" x2="${X}" y2="${H}" stroke="${col}"/>`); }
+      for (let y = Math.floor(a.y / step) * step; y <= b.y; y += step) { const Y = this.px({ x: 0, y }).y; g.push(`<line x1="0" y1="${Y}" x2="${W}" y2="${Y}" stroke="${col}"/>`); }
     }
     const u = this.doc.underlay;
-    if (u) {
+    // The photo is one element that is moved, never rebuilt, so panning stays smooth.
+    if (u && u.src) {
+      if (this.photoSrc !== u.src) { this.photo.setAttribute('href', u.src); this.photoSrc = u.src; }
       const tl = this.px({ x: u.x, y: u.y });
-      o.push(`<image href="${esc(u.src)}" x="${tl.x}" y="${tl.y}" width="${u.wpx * u.mPerPx * s}" height="${u.hpx * u.mPerPx * s}" opacity="${u.opacity}" preserveAspectRatio="none"/>`);
-    }
+      this.photo.setAttribute('x', String(tl.x)); this.photo.setAttribute('y', String(tl.y));
+      this.photo.setAttribute('width', String(u.wpx * u.mPerPx * s)); this.photo.setAttribute('height', String(u.hpx * u.mPerPx * s));
+      this.photo.setAttribute('opacity', String(u.opacity));
+      this.photo.style.display = '';
+    } else this.photo.style.display = 'none';
     const plot = this.doc.plot;
     if (plot.length >= 3) {
       const P = plot.map(this.px);
@@ -254,7 +283,8 @@ export class PlanEditor {
       if (P.length === 2) o.push(`<line x1="${P[0].x}" y1="${P[0].y}" x2="${P[1].x}" y2="${P[1].y}" stroke="#FF6B2C" stroke-width="4" stroke-dasharray="8 6"/>`);
       P.forEach((p) => o.push(`<circle cx="${p.x}" cy="${p.y}" r="10" fill="#FF6B2C" stroke="#14161C" stroke-width="3"/>`));
     }
-    this.svg.innerHTML = o.join('');
+    this.grid.innerHTML = g.join('');
+    this.layer.innerHTML = o.join('');
   }
   private toMxy(x: number, y: number): Pt { return { x: (x - this.W / 2) / this.view.s + this.view.cx, y: (y - this.H / 2) / this.view.s + this.view.cy }; }
 
