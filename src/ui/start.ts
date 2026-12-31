@@ -9,7 +9,7 @@ const when = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'nu
 
 export function startScreen(root: HTMLElement, go: (path: string) => void) {
   const recent = h('div', { class: 'recent' });
-  const head = h('div', { class: 'recent-head' }, h('h2', { class: 'hd' }, 'Recent'), h('p', {}, 'Your sites show up here, on every device.'));
+  const head = h('div', { class: 'recent-head' }, h('h2', { class: 'hd' }, 'Recent'), h('p', {}, 'Your sites show up here.'));
   async function refresh() {
     const docs = await listDocs();
     recent.replaceChildren(...docs.map((d) => h('div', { class: 'recent-item' },

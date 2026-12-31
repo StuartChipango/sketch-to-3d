@@ -7,6 +7,9 @@ let renderer: THREE.WebGLRenderer | null = null;
 const cache = new Map<string, string>();
 
 export function thumb(e: CatalogEntry): string {
+  try { return draw(e); } catch (err) { console.error('Picture could not be drawn', err); return ''; }
+}
+function draw(e: CatalogEntry): string {
   if (cache.has(e.kind)) return cache.get(e.kind)!;
   renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);

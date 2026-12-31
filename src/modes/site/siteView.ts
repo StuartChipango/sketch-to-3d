@@ -64,8 +64,22 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     calibrated: (m) => askCalib(m),
     measure: () => renderBar(),
   });
-  const scene = new Scene3D(threeHost);
-  scene.update(doc);
+  // If this device cannot draw 3D, the plan still works and the 3D pane says why.
+  let scene: Scene3D;
+  try {
+    scene = new Scene3D(threeHost);
+    scene.update(doc);
+  } catch (err) {
+    console.error('3D could not start', err);
+    const msg = (err as Error)?.message || String(err);
+    threeHost.replaceChildren(h('div', { class: 'empty' }, h('div', { class: 'empty-card' },
+      h('h2', { class: 'hd', style: 'margin:0;font-size:28px' }, '3D can\'t start here'),
+      h('p', { class: 'note', style: 'text-align:center' }, 'This browser has 3D graphics switched off. The plan still works. Try Chrome or Edge with hardware acceleration on.'),
+      h('p', { class: 'note', style: 'font-size:14px' }, msg))));
+    walkBtn.hidden = true;
+    const noop = () => {};
+    scene = { update: noop, fit: noop, resize: noop, dispose: noop, startWalk: noop, stopWalk: noop, setMove: noop, snapshot: () => '' } as unknown as Scene3D;
+  }
 
   /* ---------- state ---------- */
   function change(d: SiteDoc, commit: boolean, pushHistory = commit) {
