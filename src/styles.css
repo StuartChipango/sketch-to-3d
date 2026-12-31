@@ -135,7 +135,7 @@ button { font: inherit; color: inherit; }
 .toast { pointer-events: none; position: fixed; left: 50%; top: 84px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 18px; padding: 12px 14px 12px 20px; font-size: 18px; font-weight: 600; display: flex; gap: 14px; align-items: center; z-index: 30; max-width: calc(100% - 32px); }
 .toast button { pointer-events: auto; }
 .main.picking[data-view="plan"] .bar { right: calc(min(560px, 48%) + 16px); }
-.main[data-view="split"] .picker { width: 50%; }
+@media (min-width: 761px) { .main[data-view="split"] .picker { width: 50%; } }
 .walk-pad .btn, .walk .btn { touch-action: none; user-select: none; -webkit-user-select: none; }
 
 /* phone */

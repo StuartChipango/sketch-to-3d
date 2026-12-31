@@ -136,6 +136,10 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     root.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === v)));
     requestAnimationFrame(() => { plan.render(); scene.resize(); });
   }
+  // Phones have no split view: if the window narrows to phone size, fall back to the plan.
+  const mq = matchMedia('(max-width: 760px)');
+  const onSize = () => { if (mq.matches && view === 'split') setView('plan'); };
+  mq.addEventListener?.('change', onSize);
   function pickTool(t: Tool) {
     tool = t;
     rail.querySelectorAll('.tool').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.t === t)));
@@ -189,8 +193,9 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     const p = freeSpot(e);
     let it = makeItem(kind, Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2);
     if (kind === 'gate') {
-      const a = doc.plot[doc.plot.length - 1], b = doc.plot[doc.plot.length > 2 ? 2 : 0];
-      const pos = plan.onEdge({ x: (a.x + b.x) / 2, y: Math.max(...doc.plot.map((q) => q.y)) });
+      // On the bottom edge, a third of the way along, so the side's length label never hides it.
+      const xs = doc.plot.map((q) => q.x);
+      const pos = plan.onEdge({ x: Math.min(...xs) + (Math.max(...xs) - Math.min(...xs)) / 3, y: Math.max(...doc.plot.map((q) => q.y)) });
       it = { ...it, ...pos };
     }
     commit({ ...doc, items: [...doc.items, it] });
@@ -404,6 +409,6 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   setView(view);
   refresh();
   if (!doc.plot.length) plan.fit();
-  return () => { closeAllSheets(); plan.dispose(); scene.dispose(); clearTimeout(saveT); putDoc(doc as any); };
+  return () => { mq.removeEventListener?.('change', onSize); closeAllSheets(); plan.dispose(); scene.dispose(); clearTimeout(saveT); putDoc(doc as any); };
 }
 export { rectPlot };
