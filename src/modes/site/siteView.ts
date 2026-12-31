@@ -2,7 +2,7 @@ import { h, sheet, toast, closeAllSheets } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { putDoc } from '../../core/store';
 import { polygonArea, fromLengths, setEdgeLength, edgeLengths, rectPlot, centroid, pointInPolygon, type Pt } from '../../core/geometry';
-import { type SiteDoc, makeItem } from './model';
+import { type SiteDoc, makeItem, findFreeSpot } from './model';
 import { HOUSES, TREES, OUTDOOR, WALL_STYLES, entry, type CatalogEntry } from './catalog';
 import { PlanEditor } from './plan';
 import { Scene3D } from './scene3d';
@@ -156,7 +156,7 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
   function pickTool2(t: Tool) { tool = t; rail.querySelectorAll('.tool').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.t === t))); }
   function tile(e: CatalogEntry, run: () => void, on = false) {
     return h('button', { type: 'button', class: 'tile' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: run },
-      h('div', { class: 'tile-art' }, h('img', { src: thumb(e), alt: '' })),
+      h('div', { class: 'tile-art' }, thumb(e) ? h('img', { src: thumb(e), alt: '' }) : null),
       h('div', { class: 'tile-body' }, h('b', {}, e.name), h('span', {}, e.note ?? `about ${e.w} x ${e.d} m`)));
   }
   function openPicker(name: string, list: CatalogEntry[], extra?: HTMLElement) {
@@ -178,12 +178,10 @@ export function siteView(root: HTMLElement, start: SiteDoc, go: (p: string) => v
     picker.hidden = false;
     refresh();
   }
+  // (placement search lives in model.ts so it can be tested)
   function freeSpot(e: CatalogEntry): Pt {
     if (doc.plot.length < 3) return { x: plan.view.cx, y: plan.view.cy };
-    const c = centroid(doc.plot);
-    // Try a few spots so new things do not land on top of each other.
-    const tries = [c, { x: c.x - e.w, y: c.y }, { x: c.x + e.w, y: c.y }, { x: c.x, y: c.y + e.d }, { x: c.x, y: c.y - e.d }];
-    return tries.find((p) => pointInPolygon(p, doc.plot) && !doc.items.some((i) => Math.abs(i.x - p.x) < (i.w + e.w) / 2 && Math.abs(i.y - p.y) < (i.d + e.d) / 2)) ?? c;
+    return findFreeSpot(doc, e.w, e.d);
   }
   function addItem(kind: string) {
     if (doc.plot.length < 3 && kind === 'gate') return toast('Add your plot first, then the gate.');

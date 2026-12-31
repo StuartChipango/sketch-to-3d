@@ -249,7 +249,9 @@ export class PlanEditor {
     }
     // items, flat ones first
     const order = (it: Item) => (['driveway', 'carpark', 'patio', 'dig', 'pool', 'garden'].includes(it.kind) ? 0 : entry(it.kind).cat === 'tree' ? 2 : 1);
-    for (const it of [...this.doc.items].sort((a, b) => order(a) - order(b))) o.push(this.itemSvg(it));
+    // the selected thing is drawn last so it is never hidden under another
+    const rank = (it: Item) => (it.id === this.selected ? 9 : order(it));
+    for (const it of [...this.doc.items].sort((a, b) => rank(a) - rank(b))) o.push(this.itemSvg(it));
     if (plot.length >= 3) {
       const L = edgeLengths(plot);
       plot.forEach((a, i) => {
