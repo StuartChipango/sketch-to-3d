@@ -7,7 +7,7 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 1500, outDir: LITE ? 'dist-lite' : 'dist' },
   plugins: LITE ? [] : [
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Sketch to 3D',

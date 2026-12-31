@@ -32,4 +32,5 @@ let warned = false;
 addEventListener('s3d-save-failed', () => { if (!warned) { warned = true; toast('This device is out of room to save. Remove the plan photo or an old sketch.'); } });
 route();
 initSync();
-if (!LITE) import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true, onNeedRefresh() { toast('A new version is ready.', { label: 'Update', run: () => location.reload() }); } })).catch(() => {});
+// New versions take over by themselves: every change is already saved, so the one reload is safe.
+if (!LITE) import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true })).catch(() => {});
